@@ -570,11 +570,15 @@ function formView(p, opts = {}) {
   const drawSecs = () => list.replaceChildren(...drafts.map((d, i) => {
     const t = h("input", { type: "text", maxlength: "120", placeholder: "Nome do projeto (ex.: Usinagem de Eixos A)", value: d.title }); t.addEventListener("input", () => (d.title = t.value));
     const comp = h("input", { type: "text", maxlength: "80", placeholder: "Competidor (nome da pessoa)", value: d.competitor, class: "compin" }); comp.addEventListener("input", () => (d.competitor = comp.value));
-    const pv = h("div", { class: "thumb" }), badge = h("div", { class: "pdfbadge" });
+    const pv = h("div", { class: "thumb" }), badge = h("div", { class: "pdfbadge" }), views = h("span", { class: "viewbtns" });
     const showPv = () => {
       pv.replaceChildren(); const src = d.file ? URL.createObjectURL(d.file) : d.removed ? null : d.img;
-      pv.append(src ? h("img", { src, alt: "" }) : h("span", {}, "Sem imagem"));
+      pv.append(src ? h("img", { src, alt: "", title: "Clique para abrir", style: "cursor:zoom-in", onclick: () => window.open(src, "_blank", "noopener") }) : h("span", {}, "Sem imagem"));
       const hasPdf = d.pdf || (d.pdfUrl && !d.pdfRemoved);
+      const pdfHref = d.pdf ? URL.createObjectURL(d.pdf) : (hasPdf ? (String(d.pdfUrl).startsWith("/") ? d.pdfUrl : base?.id ? `/pdf/${base.id}/${i}` : null) : null);
+      views.replaceChildren(...[
+        src ? h("a", { class: "btn ghost sm", href: src, target: "_blank", rel: "noopener" }, "🖼 Ver imagem") : null,
+        pdfHref ? h("a", { class: "btn ghost sm", href: pdfHref, target: "_blank", rel: "noopener" }, "📄 Abrir PDF") : null].filter(Boolean));
       badge.replaceChildren(); badge.classList.toggle("hidden", !hasPdf);
       if (hasPdf) badge.append("📄 ", h("b", {}, d.pdf ? d.pdf.name : d.pdfName || "documento.pdf"), ` · ${fmtSize(d.pdf ? d.pdf.size : d.pdfSize)}`, d.pdfPages ? ` · ${d.pdfPages} pág.` : "", h("span", { class: "small" }, " — o participante vê a 1ª página e pode abrir o PDF completo"));
     };
@@ -597,7 +601,7 @@ function formView(p, opts = {}) {
     showPv();
     return h("div", { class: "secrow" }, h("div", { class: "secnum" }, String(i + 1)),
       h("div", { class: "secbody" }, t, comp, h("div", { class: "r" }, h("label", { class: "btn ghost sm", for: `f${i}` }, "📎 Imagem ou PDF"), f,
-        h("button", { class: "btn ghost sm", type: "button", onclick: () => { d.file = null; d.removed = true; d.pdf = null; d.pdfPages = null; if (d.pdfUrl) d.pdfRemoved = true; f.value = ""; showPv(); } }, "Remover")), badge),
+        h("button", { class: "btn ghost sm", type: "button", onclick: () => { d.file = null; d.removed = true; d.pdf = null; d.pdfPages = null; if (d.pdfUrl) d.pdfRemoved = true; f.value = ""; showPv(); } }, "Remover"), views), badge),
       pv);
   }));
   drawSecs();
