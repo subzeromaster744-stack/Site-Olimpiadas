@@ -644,7 +644,7 @@ export class Hub extends DurableObject {
     if (msg?.t === "ping") { try { ws.send('{"t":"pong"}'); } catch {} return; }
     if (!this.ctx.getTags(ws).some((t) => t.startsWith("p:"))) return; // painel só escuta
     const a = ws.deserializeAttachment();
-    if (!a?.pid || (msg?.t !== "vote" && msg?.t !== "submit")) return;
+    if (!a?.pid || (msg?.t !== "vote" && msg?.t !== "submit" && msg?.t !== "finish")) return;
 
     const p = this.q(
       `SELECT p.status AS pstatus, p.poll_id, l.status AS lstatus, l.sections, l.questions
@@ -653,6 +653,17 @@ export class Hub extends DurableObject {
     if (p.pstatus !== "active") { ws.send('{"t":"kicked"}'); try { ws.close(4403, "kicked"); } catch {} return; }
     if (p.lstatus !== "open") { ws.send('{"t":"closed"}'); return; }
 
+    if (msg.t === "finish") { // concluir: confere tudo e trava todas as seções de uma vez (depois disso não dá mais para alterar)
+      const nq = JSON.parse(p.questions).length, ns = JSON.parse(p.sections).length;
+      for (let sec = 0; sec < ns; sec++) {
+        if (this.q("SELECT 1 AS x FROM sent WHERE pid=? AND sec=?", a.pid, sec).length) continue;
+        if (this.q("SELECT COUNT(*) AS n FROM votes WHERE pid=? AND sec=? AND q<?", a.pid, sec, nq)[0].n < nq) { ws.send(JSON.stringify({ t: "incomplete", sec })); return; }
+      }
+      for (let sec = 0; sec < ns; sec++) this.sql.exec("INSERT OR IGNORE INTO sent (pid, poll_id, sec, at) VALUES (?,?,?,?)", a.pid, p.poll_id, sec, Date.now());
+      ws.send(JSON.stringify({ t: "finished" }));
+      this.pushLive(p.poll_id);
+      return;
+    }
     if (msg.t === "submit") { // enviar a seção: trava as notas (não dá mais para alterar)
       const sec = Number(msg.sec), nq = JSON.parse(p.questions).length;
       if (!Number.isInteger(sec) || sec < 0 || sec >= JSON.parse(p.sections).length) return;

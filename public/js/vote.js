@@ -11,6 +11,7 @@ const closed = () => S.poll?.status === "closed";
 const nSec = () => S.poll.sections.length;
 const nQ = () => S.poll.questions.length;
 const getV = (i, j) => S.votes[`${i}_${j}`] || 0;
+const firstIncomplete = () => { for (let i = 0; i < nSec(); i++) for (let j = 0; j < nQ(); j++) if (!getV(i, j)) return i; return nSec() - 1; };
 const firstUnsent = () => { for (let i = 0; i < nSec(); i++) if (!S.sent.has(i)) return i; return -1; };
 const theme = () => applyTheme(document.body, S.poll?.theme);
 
@@ -55,7 +56,8 @@ function start() {
         }
         const fu = firstUnsent();
         if (fu === -1) S.step = "done";
-        else if (S.step === "done" || S.sent.has(S.step) || S.step < fu) S.step = fu;
+        else if (!S.resumed) { S.resumed = true; S.step = firstIncomplete(); }   // ao voltar à página, retoma de onde parou
+        else if (S.step === "done") S.step = firstIncomplete();
         render(true);
       } else if (m.t === "poll") {
         S.poll = m.poll; document.title = S.poll.title; theme();
@@ -64,10 +66,8 @@ function start() {
       } else if (m.t === "kicked") { S.sock.close(); kicked(); }
       else if (m.t === "denied") { S.sock.close(); full("🚫", m.reason === "deleted" ? "Votação encerrada" : "Acesso negado", m.reason === "deleted" ? "Esta votação foi removida pelo organizador." : "Entre novamente pelo QR code."); }
       else if (m.t === "closed") { S.poll.status = "closed"; S.pending = null; render(true); }
-      else if (m.t === "sent") {
-        S.sent.add(m.sec);
-        if (S.pending === m.sec) { S.pending = null; S.sendErr = ""; const fu = firstUnsent(); S.step = fu === -1 ? "done" : fu; render(); }
-      } else if (m.t === "incomplete") { S.pending = null; S.sendErr = "Responda todas as perguntas desta seção antes de enviar."; render(true); }
+      else if (m.t === "finished") { for (let k = 0; k < nSec(); k++) S.sent.add(k); S.pending = null; S.sendErr = ""; S.step = "done"; render(); window.scrollTo(0, 0); }
+      else if (m.t === "incomplete") { S.pending = null; if (typeof m.sec === "number") S.step = m.sec; S.sendErr = "Responda todas as perguntas desta seção antes de concluir."; render(true); }
       else if (m.t === "locked") { S.sent.add(m.sec); render(true); }
     },
   });
@@ -132,7 +132,7 @@ function viewSection(i) {
   const sec = S.poll.sections[i];
   const w = h("div", { class: closed() ? "locked" : "" });
   if (closed()) w.append(h("div", { class: "banner-closed" }, "Esta votação foi encerrada. Suas notas anteriores estão registradas, mas não é possível alterá-las."));
-  w.append(h("p", { class: "scale-note" }, "Todas as perguntas são obrigatórias. ", h("b", {}, "Depois de enviar a seção, as notas não podem ser alteradas.")));
+  w.append(h("p", { class: "scale-note" }, "Todas as perguntas são obrigatórias. ", h("b", {}, "Você pode voltar e mudar as notas até concluir; depois de concluir, não dá mais para alterar.")));
   const img = sec.img
     ? h("button", { class: "img", type: "button", "aria-label": "Ampliar imagem", onclick: () => { $("#lb img").src = sec.img; $("#lb").classList.add("open"); } },
         h("img", { src: sec.img, alt: sec.title || `Seção ${i + 1}` }), h("span", { class: "zoom" }, "🔍 ampliar"))
@@ -146,14 +146,17 @@ function viewSection(i) {
     const miss = []; for (let j = 0; j < nQ(); j++) if (!getV(i, j)) miss.push(j);
     const qs = document.querySelectorAll(".q"); qs.forEach((el, j) => el.classList.toggle("err", miss.includes(j)));
     if (miss.length) { qs[miss[0]].scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-    S.sendErr = ""; S.pending = i;
-    if (!S.sock?.send({ t: "submit", sec: i })) { S.pending = null; S.sendErr = "Sem conexão. Aguarde reconectar e tente de novo."; }
+    S.sendErr = "";
+    if (!last) { S.step = i + 1; render(); window.scrollTo(0, 0); return; }
+    S.pending = i;
+    if (!S.sock?.send({ t: "finish" })) { S.pending = null; S.sendErr = "Sem conexão. Aguarde reconectar e tente de novo."; }
     else setTimeout(() => { if (S.pending === i) { S.pending = null; S.sendErr = "Não foi possível enviar agora. Tente novamente."; render(true); } }, 8000);
     render(true);
-  } }, sending ? "Enviando…" : last ? "Enviar" : "Enviar e continuar");
+  } }, sending ? "Enviando…" : last ? "Concluir e enviar" : "Continuar");
+  const back = i > 0 ? h("button", { class: "btn ghost", type: "button", onclick: () => { S.sendErr = ""; S.step = i - 1; render(); window.scrollTo(0, 0); } }, "← Voltar") : null;
   w.append(h("div", { class: "err-text", style: "text-align:right;margin-top:14px" }, S.sendErr));
   if (!closed()) w.append(h("div", { class: "nav", style: "margin-top:12px" },
-    h("div", { class: "dots" }, Array.from({ length: nSec() }, (_, k) => h("i", { class: k === i ? "cur" : k < i ? "done" : "" }))), send));
+    h("div", { class: "dots" }, Array.from({ length: nSec() }, (_, k) => h("i", { class: k === i ? "cur" : k < i ? "done" : "" }))), h("div", { style: "display:flex;gap:8px" }, back, send)));
   return w;
 }
 

@@ -278,6 +278,25 @@ ok(csv.status === 200 && (await csv.text()).includes("Maria Silva"), "exportar C
   x3 = await J(`/api/polls/${tp.id}/participants/${j.token}/answers`, { headers: AH });
   ok(x3.b.votes["1_0"] === 3, "outra seção (não enviada) ainda aceita voto");
   v1.ws.close(); await sleep(150);
+  { // concluir tudo de uma vez: pode mudar o voto antes; depois de concluir trava
+    const pub = (await J(`/api/p/${tp.id}`)).b, ns = pub.sections.length, nq = pub.questions.length;
+    const jf = (await J(`/api/p/${tp.id}/join`, { method: "POST", body: JSON.stringify({ name: "Fim" }) })).b;
+    const vf = sock(`${WS}/ws/p/${tp.id}?token=${jf.token}`); await vf.opened; await sleep(200);
+    vf.ws.send(JSON.stringify({ t: "vote", sec: 0, q: 0, value: 2 })); await sleep(100);
+    vf.ws.send(JSON.stringify({ t: "finish" })); await sleep(200);
+    ok(vf.msgs.some((m) => m.t === "incomplete"), "concluir incompleto é recusado");
+    for (let sc = 0; sc < ns; sc++) for (let q = 0; q < nq; q++) vf.ws.send(JSON.stringify({ t: "vote", sec: sc, q, value: 3 }));
+    await sleep(300);
+    vf.ws.send(JSON.stringify({ t: "vote", sec: 0, q: 0, value: 5 })); await sleep(150);
+    ok(!vf.msgs.some((m) => m.t === "locked"), "antes de concluir ainda dá para mudar o voto");
+    vf.ws.send(JSON.stringify({ t: "finish" })); await sleep(250);
+    ok(vf.msgs.some((m) => m.t === "finished"), "concluir tudo = ok");
+    vf.ws.send(JSON.stringify({ t: "vote", sec: 0, q: 0, value: 1 })); await sleep(200);
+    ok(vf.msgs.some((m) => m.t === "locked"), "depois de concluir = locked");
+    const af = (await J(`/api/polls/${tp.id}/participants/${jf.token}/answers`, { headers: AH })).b;
+    ok(af.votes["0_0"] === 5 && af.sent.length === ns, "valor final guardado (5) e todas as seções enviadas");
+    vf.ws.close(); await sleep(100);
+  }
   const v2 = sock(`${WS}/ws/p/${tp.id}?token=${j.token}`); await v2.opened; await sleep(200);
   ok(v2.msgs[0].sent.join() === "0", "ao reconectar, hello traz seção 0 enviada");
   v2.ws.close();

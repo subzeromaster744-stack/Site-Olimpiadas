@@ -44,7 +44,7 @@ Qualquer pessoa que abrir o link principal pode **criar uma conta** (usuário + 
 
 ## Votação, estilos e respostas
 
-- **Enviar trava a seção:** o participante responde a seção e toca em "Enviar e continuar"; depois disso não dá para voltar nem alterar (o servidor também recusa). Se recarregar a página, volta na primeira seção não enviada.
+- **Concluir trava tudo:** o participante pode avançar ("Continuar") e voltar ("← Voltar") para mudar as notas; ao tocar em "Concluir e enviar" na última seção, todas as seções são travadas de uma vez (o servidor recusa mudanças depois). Se recarregar a página antes de concluir, retoma na primeira seção incompleta.
 - **Respostas por pessoa:** no painel, clique no nome (ou em "Ver respostas") para ver as notas da pessoa e a soma por seção, ao vivo.
 - **Estilos:** em Configurar → "Estilo do formulário": Azul, Preto e dourado ou Personalizado (cor de destaque, fundo, cartões claros/escuros). O banner pode ser trocado por uma imagem (sua própria arte).
 
