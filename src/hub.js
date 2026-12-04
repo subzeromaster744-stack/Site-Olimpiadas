@@ -327,8 +327,8 @@ export class Hub extends DurableObject {
   }
 
   parsePoll(b) {
-    const rodada = clean(b.rodada, 30) || "1° Rodada";
-    const categoria = clean(b.categoria, 40) || "Geral";
+    const rodada = clean(b.rodada, 30);
+    const categoria = clean(b.categoria, 40);
     const turno = clean(b.turno, 30);
     let sections = Array.isArray(b.sections)
       ? b.sections.slice(0, 12).map((s) => ({ title: clean(typeof s === "string" ? s : s?.title, 120), competitor: clean(typeof s === "string" ? "" : s?.competitor, 80) }))
@@ -336,7 +336,7 @@ export class Hub extends DurableObject {
     if (!sections.length) sections = Array.from({ length: 4 }, () => ({ title: "", competitor: "" }));
     let questions = Array.isArray(b.questions) ? b.questions.map((x) => clean(x, 160)).filter(Boolean).slice(0, 20) : [];
     if (!questions.length) questions = DEFAULT_QUESTIONS;
-    const title = clean(b.title, 120) || [rodada, categoria, turno].filter(Boolean).join(" ");
+    const title = clean(b.title, 120) || [rodada, categoria, turno].filter(Boolean).join(" ") || "Votação";
     const bannerBig = b.bannerBig === undefined ? DEF_BIG : clean(b.bannerBig, 12);
     const bannerSub = b.bannerSub === undefined ? DEF_SUB : clean(b.bannerSub, 40);
     const theme = cleanTheme(b.theme);

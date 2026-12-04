@@ -246,7 +246,7 @@ function welcome() {
   const step = (n, t, d) => h("div", { class: "wstep" }, h("div", { class: "wn" }, n), h("div", {}, h("b", {}, t), h("div", { class: "small" }, d)));
   return h("div", { class: "welcome" }, h("div", { class: "logo" }, "🏅"), h("h2", {}, "Bem-vindo! Vamos criar o primeiro formulário"),
     h("p", { class: "small", style: "max-width:520px;margin:0 auto 22px" }, "É rápido: você monta o formulário, mostra o QR Code e acompanha tudo em tempo real."),
-    h("div", { class: "wsteps" }, step("1", "Crie o formulário", "Rodada, categoria, turno, seções com imagem e perguntas."),
+    h("div", { class: "wsteps" }, step("1", "Crie o formulário", "Título (rodada, categoria e turno são opcionais), seções com imagem e perguntas."),
       step("2", "Mostre o QR Code", "Quem escanear informa o nome e já pode votar."),
       step("3", "Acompanhe ao vivo", "Veja quem entrou, os resultados e expulse quem não for convidado.")),
     h("button", { class: "btn", type: "button", style: "margin-top:24px;font-size:17px;padding:14px 30px", onclick: () => { A.view = "new"; renderAll(); } }, "＋ Criar formulário"));
@@ -516,7 +516,7 @@ const configTab = (p) => formView(p);
 
 function formView(p, opts = {}) {
   const edit = !!p, base = p || opts.from || null, dup = !edit && !!opts.from;
-  const v = { rodada: base?.rodada || RODADAS[0], categoria: base?.categoria || CATS[0], turno: base?.turno ?? TURNOS[0], title: edit ? p.title : "", bannerBig: base?.banner?.big ?? "10", bannerSub: base?.banner?.sub ?? "Anos · Olimpíadas" };
+  const v = { rodada: base?.rodada ?? "", categoria: base?.categoria ?? "", turno: base?.turno ?? "", title: edit ? p.title : "", bannerBig: base?.banner?.big ?? "10", bannerSub: base?.banner?.sub ?? "Anos · Olimpíadas" };
   const bn = { img: base?.banner?.img || null, file: null, removed: false };
   v.theme = { preset: base?.theme?.preset || "azul", accent: base?.theme?.accent || "#d4a017", bg: base?.theme?.bg || "#101010", dark: base?.theme?.dark ?? true };
   const mkDraft = (s) => ({ title: s?.title || "", competitor: s?.competitor || "", img: s?.img || null, file: null, removed: false, pdf: null, pdfUrl: s?.pdf || null, pdfName: s?.pdfName || null, pdfSize: s?.pdfSize || null, pdfPages: null, pdfRemoved: false });
@@ -531,11 +531,11 @@ function formView(p, opts = {}) {
 
   /* bloco 1: dados */
   const preview = h("div", { class: "previewline" });
-  const upd = () => { const t = [v.rodada, v.categoria, v.turno].filter(Boolean).join(" · "); preview.replaceChildren(h("small", {}, "Como vai aparecer para o participante"), h("b", {}, v.title.trim() || t || "—")); };
-  const cat = h("input", { type: "text", maxlength: "40", value: v.categoria, placeholder: "Ex.: Segurança" });
+  const upd = () => { const t = [v.rodada, v.categoria, v.turno].filter(Boolean).join(" · "); preview.replaceChildren(h("small", {}, "Como vai aparecer para o participante"), h("b", {}, v.title.trim() || t || "Votação")); };
+  const cat = h("input", { type: "text", maxlength: "40", value: v.categoria, placeholder: "Opcional — ex.: Segurança" });
   cat.addEventListener("input", () => { v.categoria = cat.value; catChips.redraw?.(); upd(); });
   const catChips = chips(CATS, () => v.categoria, (c) => { v.categoria = c; cat.value = c; }, upd);
-  const title = h("input", { type: "text", maxlength: "120", value: v.title, placeholder: "Deixe vazio para usar o padrão acima" });
+  const title = h("input", { type: "text", maxlength: "120", value: v.title, placeholder: "Ex.: Votação do projeto X (vazio = usa rodada/categoria/turno)" });
   title.addEventListener("input", () => { v.title = title.value; upd(); });
   const turnoChips = chips([...TURNOS, "Sem turno"], () => (v.turno === "" ? "Sem turno" : v.turno), (t) => (v.turno = t === "Sem turno" ? "" : t), upd);
   /* banner (topo da página de votação) */
@@ -584,10 +584,10 @@ function formView(p, opts = {}) {
       h("button", { class: "btn ghost sm", type: "button", onclick: () => { bn.file = null; bn.removed = true; drawBanner(); } }, "Voltar ao banner de texto")));
   drawBanner();
   const b1 = h("div", { class: "block" },
-    h("div", { class: "field" }, h("label", { class: "lbl" }, "Rodada"), chips(RODADAS, () => v.rodada, (r) => (v.rodada = r), upd)),
-    h("div", { class: "field" }, h("label", { class: "lbl" }, "Categoria"), cat, catChips, h("div", { class: "hint" }, "Escolha uma sugestão ou digite outra.")),
-    h("div", { class: "field" }, h("label", { class: "lbl" }, "Turno"), turnoChips),
-    h("div", { class: "field" }, h("label", { class: "lbl" }, "Título (opcional)"), title), preview, themeField, bannerField);
+    h("div", { class: "field" }, h("label", { class: "lbl" }, "Rodada (opcional)"), chips([...RODADAS, "Sem rodada"], () => (v.rodada === "" ? "Sem rodada" : v.rodada), (r) => (v.rodada = r === "Sem rodada" ? "" : r), upd)),
+    h("div", { class: "field" }, h("label", { class: "lbl" }, "Categoria (opcional)"), cat, catChips, h("div", { class: "hint" }, "Escolha uma sugestão, digite outra ou deixe vazio.")),
+    h("div", { class: "field" }, h("label", { class: "lbl" }, "Turno (opcional)"), turnoChips),
+    h("div", { class: "field" }, h("label", { class: "lbl" }, "Título da votação"), title), preview, themeField, bannerField);
   upd();
 
   /* bloco 2: seções */
@@ -644,7 +644,6 @@ function formView(p, opts = {}) {
   const err = h("div", { class: "err-text" });
   const save = async (btn, label) => {
     err.textContent = "";
-    if (!v.categoria.trim()) { err.textContent = "Informe a categoria."; return; }
     if (!qs.value.split("\n").some((x) => x.trim())) { err.textContent = "Escreva ao menos uma pergunta."; return; }
     if (vt.type === "options") { const n = vt.opts.split("\n").filter((x) => x.trim()).length; if (n < 2 || n > 8) { err.textContent = "Informe de 2 a 8 opções de resposta."; return; } }
     if (edit && (p.vtype || "stars") !== vt.type && p.results.respondents > 0 && !confirm("Trocar o tipo de voto apaga os votos já dados neste formulário. Continuar?")) return;
@@ -702,7 +701,7 @@ function formView(p, opts = {}) {
       blocks[step], err,
       h("div", { class: "nav", style: "margin-top:20px" },
         step > 0 ? h("button", { class: "btn ghost", type: "button", onclick: () => { err.textContent = ""; step--; draw(); } }, "Voltar") : h("button", { class: "btn ghost", type: "button", onclick: () => { A.view = "poll"; renderAll(); } }, "Cancelar"),
-        step < 2 ? h("button", { class: "btn", type: "button", onclick: () => { if (step === 0 && !v.categoria.trim()) { err.textContent = "Informe a categoria."; return; } err.textContent = ""; step++; draw(); window.scrollTo({ top: 0, behavior: "smooth" }); } }, "Continuar")
+        step < 2 ? h("button", { class: "btn", type: "button", onclick: () => { err.textContent = ""; step++; draw(); window.scrollTo({ top: 0, behavior: "smooth" }); } }, "Continuar")
           : (() => { const b = h("button", { class: "btn", type: "button" }, "✓ Criar formulário e gerar QR"); b.addEventListener("click", () => save(b, "✓ Criar formulário e gerar QR")); return b; })())].filter(Boolean));
   };
   draw();

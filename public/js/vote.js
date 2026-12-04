@@ -85,7 +85,7 @@ function render(keep) {
   if (S.dead) return;
   const ready = S.step !== "name";
   const p = S.poll;
-  const body = h("div", { class: "body" }, h("h1", {}, p.rodada, h("br"), p.categoria, p.turno ? h("br") : null, p.turno),
+  const body = h("div", { class: "body" }, h("h1", {}, ...((l) => l.length ? l.flatMap((x, k) => (k ? [h("br"), x] : [x])) : [p.title])([p.rodada, p.categoria, p.turno].filter(Boolean))),
     h("p", { class: "sub" }, ready ? (S.step === "done" ? "Obrigado pela participação!" : "Você está convidado!") : "Identifique-se para participar"));
   if (typeof S.step === "number") {
     body.append(h("div", { class: "progress" }, h("div", { class: "bar" }, h("i", { style: `width:${Math.round((S.step / nSec()) * 100)}%` })), h("small", {}, `Seção ${S.step + 1} de ${nSec()}`)));
@@ -192,7 +192,7 @@ function question(i, j, text) {
 
 function viewDone() {
   return h("div", { class: "done" }, h("div", { class: "check" }, "✓"), h("h2", {}, "Avaliação enviada!"),
-    h("p", {}, `${S.poll.rodada} · ${S.poll.categoria}${S.poll.turno ? " · " + S.poll.turno : ""}`),
+    h("p", {}, [S.poll.rodada, S.poll.categoria, S.poll.turno].filter(Boolean).join(" · ") || S.poll.title),
     h("p", {}, `Obrigado, ${S.name}. Suas notas foram registradas.`),
     S.conn !== "on" ? h("div", { class: "notice" }, "Você está sem conexão no momento. As notas serão enviadas assim que a internet voltar — mantenha esta página aberta.") : null,
     h("p", { class: "small", style: "margin-top:16px" }, "As notas enviadas não podem ser alteradas."),
