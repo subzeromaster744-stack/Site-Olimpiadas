@@ -317,18 +317,18 @@ async function refreshDetail(first) {
   const all = tot.reduce((a, b) => a + b, 0), answered = Object.keys(r.votes).length, totalQ = p.sections.length * p.questions.length;
   const head = h("tr", {}, h("th", {}, "Pergunta"), p.sections.map((s, i) => h("th", { class: "c" }, s.title || `Seção ${i + 1}`,
     s.competitor ? h("div", { class: "comp" }, s.competitor) : null, h("div", { class: "sentflag " + (r.sent.includes(i) ? "yes" : "") }, r.sent.includes(i) ? "✓ enviada" : "não enviada"))));
-  const body = h("tbody", {}, p.questions.map((q, j) => h("tr", {}, h("td", {}, q), p.sections.map((_, i) => h("td", { class: "c" }, val(i, j) ? `★ ${val(i, j)}` : "–")))));
-  const foot = h("tr", {}, h("td", {}, h("b", {}, "Soma da seção")), tot.map((t) => h("td", { class: "c" }, h("b", {}, t || "–"))));
+  const body = h("tbody", {}, p.questions.map((q, j) => h("tr", {}, h("td", {}, q), p.sections.map((_, i) => h("td", { class: "c" }, showVal(p, val(i, j)))))));
+  const foot = labelsOf(p) ? null : h("tr", {}, h("td", {}, h("b", {}, "Soma da seção")), tot.map((t) => h("td", { class: "c" }, h("b", {}, t || "–"))));
   const chipsRow = h("div", { style: "margin:6px 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center" },
     r.status === "kicked" ? h("span", { class: "chip closed" }, "bloqueado") : null,
     r.annulled ? h("span", { class: "chip closed" }, "respostas anuladas — não contam nos resultados") : null,
-    h("span", { class: "small" }, `${answered}/${totalQ} respostas · entrou às ${hhmm(r.joined_at)} · soma total: `, h("b", {}, String(all))));
+    h("span", { class: "small" }, `${answered}/${totalQ} respostas · entrou às ${hhmm(r.joined_at)}`, labelsOf(p) ? "" : " · soma total: ", labelsOf(p) ? null : h("b", {}, String(all))));
   $("#modal")?.remove();
   const modal = h("div", { class: "modal", id: "modal", onclick: (e) => e.target.id === "modal" && closeDetail() },
     h("div", { class: "card modalbox" },
       h("div", { class: "head2", style: "align-items:center" }, h("h2", {}, r.name), h("button", { class: "btn ghost sm", type: "button", onclick: closeDetail }, "Fechar")),
       chipsRow,
-      h("div", { style: "overflow-x:auto" }, h("table", { class: "t" }, h("thead", {}, head), body, h("tfoot", {}, foot))),
+      h("div", { style: "overflow-x:auto" }, h("table", { class: "t" }, h("thead", {}, head), body, foot ? h("tfoot", {}, foot) : null)),
       h("p", { class: "small", style: "margin-top:10px" }, "Atualiza sozinho enquanto a pessoa responde.")));
   document.body.append(modal);
 }
@@ -368,8 +368,14 @@ function kick(p, x) {
   api(`/api/polls/${p.id}/participants/${x.id}/kick`, { method: "POST" }).catch((e) => alert(e.message));
 }
 
+/* ---------- tipo de voto ---------- */
+const VT = { stars: "⭐ Estrelas (1 a 5)", yesno: "👍 Sim ou Não", tf: "✅ Verdadeiro ou Falso", options: "🔘 Escolher uma opção" };
+const labelsOf = (p) => p.vtype === "yesno" ? ["Sim", "Não"] : p.vtype === "tf" ? ["Verdadeiro", "Falso"] : p.vtype === "options" ? (p.vopts || []) : null;
+const showVal = (p, v) => { const l = labelsOf(p); return !v ? "–" : l ? (l[v - 1] ?? String(v)) : `★ ${v}`; };
+
 /* ---------- resultados ---------- */
 function tabResults(p) {
+  if (labelsOf(p)) return tabResultsChoice(p);
   const sum = (i, j) => { const c = p.results.cells[`${i}_${j}`]; return c ? Math.round(c.avg * c.n) : 0; };
   const totals = p.sections.map((_, i) => p.questions.reduce((t, _q, j) => t + sum(i, j), 0));
   const max = Math.max(0, ...totals), winners = max > 0 ? totals.map((t, i) => (t === max ? i : -1)).filter((i) => i >= 0) : [];
@@ -390,6 +396,19 @@ function tabResults(p) {
       h("button", { class: "btn ghost sm", type: "button", onclick: () => exportCsv(p) }, "⬇ Baixar CSV")),
     h("div", { style: "overflow-x:auto" }, h("table", { class: "t" }, h("thead", {}, head), body, h("tfoot", {}, foot))),
     p.sections.some((s) => !s.competitor) ? h("p", { class: "small", style: "margin-top:12px" }, "Dica: informe o nome do competidor de cada seção em Configurar para ele aparecer aqui.") : null);
+}
+function tabResultsChoice(p) { // votos que não são notas: mostra quantas pessoas escolheram cada resposta (sem soma nem vencedor)
+  const lab = labelsOf(p), cnt = (i, j, k) => p.results.dist?.[`${i}_${j}`]?.[k + 1] || 0;
+  const head = h("tr", {}, h("th", {}, "Pergunta"), p.sections.map((s, i) => h("th", { class: "c" }, s.title || `Seção ${i + 1}`, s.competitor ? h("div", { class: "comp" }, s.competitor) : null)));
+  const cell = (i, j) => {
+    const tot = lab.reduce((t, _l, k) => t + cnt(i, j, k), 0);
+    return h("td", { class: "c" }, tot ? lab.map((l, k) => h("div", { class: "distline" }, h("b", {}, String(cnt(i, j, k))), ` ${l}`, h("span", { class: "dim" }, ` · ${Math.round((cnt(i, j, k) / tot) * 100)}%`))) : "–");
+  };
+  const body = h("tbody", {}, p.questions.map((q, j) => h("tr", {}, h("td", {}, q), p.sections.map((_, i) => cell(i, j)))));
+  return h("div", {},
+    h("div", { class: "head2" }, h("p", { class: "small", style: "margin:0" }, `${p.results.respondents} participante(s) · atualiza sozinho · cada célula mostra quantas pessoas escolheram cada resposta (sem soma de pontos nem vencedor neste tipo de voto) · votos de expulsos e de respostas anuladas não contam.`),
+      h("button", { class: "btn ghost sm", type: "button", onclick: () => exportCsv(p) }, "⬇ Baixar CSV")),
+    h("div", { style: "overflow-x:auto" }, h("table", { class: "t" }, h("thead", {}, head), body)));
 }
 async function exportCsv(p) {
   try {
@@ -502,6 +521,12 @@ function formView(p, opts = {}) {
   v.theme = { preset: base?.theme?.preset || "azul", accent: base?.theme?.accent || "#d4a017", bg: base?.theme?.bg || "#101010", dark: base?.theme?.dark ?? true };
   const mkDraft = (s) => ({ title: s?.title || "", competitor: s?.competitor || "", img: s?.img || null, file: null, removed: false, pdf: null, pdfUrl: s?.pdf || null, pdfName: s?.pdfName || null, pdfSize: s?.pdfSize || null, pdfPages: null, pdfRemoved: false });
   const drafts = (base?.sections || Array.from({ length: 4 }, () => null)).map(mkDraft);
+  const vt = { type: base?.vtype || "stars", opts: (base?.vopts || ["Ruim", "Regular", "Bom", "Ótimo"]).join("\n") };
+  const vsel = h("select", { id: "vtype" }, Object.entries(VT).map(([k, l]) => h("option", { value: k, selected: k === vt.type }, l)));
+  const vopts = h("textarea", { rows: "5", placeholder: "Uma opção por linha (de 2 a 8)" }); vopts.value = vt.opts;
+  const voptsBox = h("div", { class: "voptsbox" }, h("p", { class: "hint", style: "margin:10px 0 4px" }, "Opções de resposta (uma por linha, de 2 a 8):"), vopts);
+  const syncVt = () => { vt.type = vsel.value; voptsBox.classList.toggle("hidden", vt.type !== "options"); };
+  vsel.addEventListener("change", syncVt); vopts.addEventListener("input", () => (vt.opts = vopts.value));
   const qs = h("textarea", { rows: "8", placeholder: "Uma pergunta por linha" }); qs.value = (base?.questions || DEF_Q).join("\n");
 
   /* bloco 1: dados */
@@ -524,7 +549,7 @@ function formView(p, opts = {}) {
   const tpv = h("div", { class: "themepv" });
   const drawMock = () => {
     const stars = h("div", { class: "stars", style: "padding:8px 0 0;max-width:230px" }, [1, 2, 3, 4, 5].map((n) => { const b = h("button", { type: "button", class: n <= 3 ? "on" : "", tabindex: "-1" }); b.innerHTML = STAR; return b; }));
-    tpv.replaceChildren(h("div", { class: "card mock" }, h("b", { class: "mt" }, "Solução do problema"), stars, h("div", { style: "margin-top:12px" }, h("button", { class: "btn sm", type: "button", tabindex: "-1" }, "Enviar e continuar"))));
+    tpv.replaceChildren(h("div", { class: "card mock" }, h("b", { class: "mt" }, "Solução do problema"), stars, h("div", { style: "margin-top:12px" }, h("button", { class: "btn sm", type: "button", tabindex: "-1" }, "Continuar"))));
     applyTheme(tpv, v.theme);
   };
   const THEME_KEYS = Object.keys(THEMES), THEME_LABELS = Object.fromEntries(THEME_KEYS.map((k) => [k, THEMES[k].label]));
@@ -611,16 +636,21 @@ function formView(p, opts = {}) {
       h("button", { class: "btn ghost sm", type: "button", onclick: () => { if (drafts.length > 1 && confirm("Remover a última seção? Os votos dela serão apagados ao salvar.")) { drafts.pop(); drawSecs(); } } }, "− Remover última")));
 
   /* bloco 3: perguntas */
-  const b3 = h("div", { class: "block" }, h("p", { class: "hint", style: "margin-top:0" }, "As mesmas perguntas valem para todas as seções. Cada uma recebe nota de 1 a 5 estrelas."), qs);
+  const b3 = h("div", { class: "block" }, h("p", { class: "hint", style: "margin-top:0" }, "As mesmas perguntas valem para todas as seções."),
+    h("label", { class: "lbl", for: "vtype", style: "display:block;margin:6px 0 4px;font-weight:600" }, "Tipo de voto"), vsel, voptsBox,
+    h("p", { class: "hint", style: "margin:6px 0 10px" }, "Só o voto por estrelas gera soma e vencedor. Nos outros tipos, os resultados mostram quantas pessoas escolheram cada resposta. Trocar o tipo apaga os votos já dados."), qs);
+  syncVt();
 
   const err = h("div", { class: "err-text" });
   const save = async (btn, label) => {
     err.textContent = "";
     if (!v.categoria.trim()) { err.textContent = "Informe a categoria."; return; }
     if (!qs.value.split("\n").some((x) => x.trim())) { err.textContent = "Escreva ao menos uma pergunta."; return; }
+    if (vt.type === "options") { const n = vt.opts.split("\n").filter((x) => x.trim()).length; if (n < 2 || n > 8) { err.textContent = "Informe de 2 a 8 opções de resposta."; return; } }
+    if (edit && (p.vtype || "stars") !== vt.type && p.results.respondents > 0 && !confirm("Trocar o tipo de voto apaga os votos já dados neste formulário. Continuar?")) return;
     btn.disabled = true; btn.textContent = "Salvando…";
     try {
-      const body = JSON.stringify({ rodada: v.rodada, categoria: v.categoria, turno: v.turno, title: v.title, bannerBig: v.bannerBig, bannerSub: v.bannerSub, theme: v.theme, sections: drafts.map((d) => ({ title: d.title, competitor: d.competitor })), questions: qs.value.split("\n") });
+      const body = JSON.stringify({ rodada: v.rodada, categoria: v.categoria, turno: v.turno, title: v.title, bannerBig: v.bannerBig, bannerSub: v.bannerSub, theme: v.theme, sections: drafts.map((d) => ({ title: d.title, competitor: d.competitor })), questions: qs.value.split("\n"), vtype: vt.type, vopts: vt.type === "options" ? vt.opts.split("\n") : null });
       const poll = edit ? (await api(`/api/polls/${p.id}`, { method: "PUT", body }), p) : await api("/api/polls", { method: "POST", body });
       const putBanner = (blob) => api(`/api/polls/${poll.id}/image/-1`, { method: "PUT", body: blob, headers: { "content-type": blob.type || "image/jpeg" } });
       if (bn.file) await putBanner(bn.file);

@@ -361,6 +361,29 @@ for (const [p, s] of [["/", 200], ["/admin", 200], [`/v/${poll.id}`, 200]]) { co
   ok(x.r.status === 401, "ordem sem login = 401");
   await J(`/api/polls/${p2.id}`, { method: "DELETE", headers: AH });
 }
+// tipos de voto
+{
+  const mk = async (body) => (await J("/api/polls", { method: "POST", headers: AH, body: JSON.stringify({ rodada: "Tipo", categoria: "T", ...body }) })).b;
+  const yn = await mk({ vtype: "yesno" }), op = await mk({ vtype: "options", vopts: ["A", "B", "C"] }), bad = await mk({ vtype: "xyz" }), op2 = await mk({ vtype: "options", vopts: ["só"] });
+  ok(yn.vtype === "yesno" && !yn.vopts, "tipo sim/não criado");
+  ok(op.vtype === "options" && op.vopts.join() === "A,B,C", "tipo opções criado");
+  ok(bad.vtype === "stars", "tipo inválido vira estrelas");
+  ok(op2.vopts.length === 4, "opções insuficientes viram padrão");
+  const jj = (await J(`/api/p/${yn.id}/join`, { method: "POST", body: JSON.stringify({ name: "Zé" }) })).b;
+  const w = sock(`${WS}/ws/p/${yn.id}?token=${jj.token}`); await w.opened; await sleep(200);
+  w.ws.send(JSON.stringify({ t: "vote", sec: 0, q: 0, value: 3 })); await sleep(150);
+  ok(!w.msgs.some((m) => m.t === "ack"), "valor 3 recusado em sim/não");
+  w.ws.send(JSON.stringify({ t: "vote", sec: 0, q: 0, value: 2 })); await sleep(150);
+  ok(w.msgs.some((m) => m.t === "ack" && m.value === 2), "valor 2 aceito em sim/não");
+  x = await J(`/api/polls`, { headers: AH }); const got = x.b.find((q) => q.id === yn.id);
+  ok(got.results.dist["0_0"]["2"] === 1, "distribuição de votos nos resultados");
+  const csv = await (await fetch(`${BASE}/api/polls/${yn.id}/export.csv`, { headers: AH })).text();
+  ok(csv.includes("Não"), "CSV mostra o rótulo da resposta");
+  x = await J(`/api/polls/${yn.id}`, { method: "PUT", headers: AH, body: JSON.stringify({ vtype: "stars" }) });
+  x = await J(`/api/polls`, { headers: AH }); ok(x.b.find((q) => q.id === yn.id).results.respondents === 0, "trocar o tipo apaga os votos");
+  w.ws.close();
+  for (const q of [yn, op, bad, op2]) await J(`/api/polls/${q.id}`, { method: "DELETE", headers: AH });
+}
 // excluir
 x = await J(`/api/polls/${poll.id}`, { method: "DELETE", headers: AH }); await sleep(300);
 ok(x.r.status === 200 && sm2.msgs.some((m) => m.t === "denied"), "excluir votação avisa votantes");

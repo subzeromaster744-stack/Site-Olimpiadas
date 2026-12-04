@@ -13,6 +13,12 @@ const rid = (n = 8) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) =>
 const clean = (s, max) =>
   String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
+/* tipo de voto do formulário: estrelas (1–5), Sim/Não, Verdadeiro/Falso ou escolher uma opção da lista (2–8) */
+const VTYPES = ["stars", "yesno", "tf", "options"];
+const DEF_OPTS = ["Ruim", "Regular", "Bom", "Ótimo"];
+const scaleOf = (vtype, vopts) => vtype === "yesno" ? { max: 2, labels: ["Sim", "Não"] } : vtype === "tf" ? { max: 2, labels: ["Verdadeiro", "Falso"] }
+  : vtype === "options" ? { max: (vopts || DEF_OPTS).length, labels: vopts || DEF_OPTS } : { max: 5, labels: null };
+const parseOpts = (t) => { try { const a = JSON.parse(t); return Array.isArray(a) && a.length >= 2 ? a : null; } catch { return null; } };
 const DEFAULT_QUESTIONS = [
   "Solução do problema",
   "Impacto nos indicadores",
@@ -75,6 +81,7 @@ export class Hub extends DurableObject {
     }
     // migração: estilo (tema) do formulário e seções já enviadas (travadas) por participante
     if (!this.q("PRAGMA table_info(polls)").some((c) => c.name === "theme")) x(`ALTER TABLE polls ADD COLUMN theme TEXT`);
+    if (!this.q("PRAGMA table_info(polls)").some((c) => c.name === "vtype")) { x(`ALTER TABLE polls ADD COLUMN vtype TEXT`); x(`ALTER TABLE polls ADD COLUMN vopts TEXT`); }
     x(`CREATE TABLE IF NOT EXISTS sent (
          pid TEXT NOT NULL, poll_id TEXT NOT NULL, sec INTEGER NOT NULL, at INTEGER NOT NULL,
          PRIMARY KEY (pid, sec))`);
@@ -155,6 +162,7 @@ export class Hub extends DurableObject {
       id: r.id, rodada: r.rodada, categoria: r.categoria, turno: r.turno, title: r.title,
       status: r.status, sections, questions: JSON.parse(r.questions),
       theme: parseTheme(r.theme),
+      vtype: VTYPES.includes(r.vtype) ? r.vtype : "stars", vopts: r.vtype === "options" ? (parseOpts(r.vopts) || DEF_OPTS) : null,
       banner: { big: r.banner_big ?? DEF_BIG, sub: r.banner_sub ?? DEF_SUB, img: vers[-1] != null ? `/img/${r.id}/-1?v=${vers[-1]}` : null },
     };
   }
@@ -187,10 +195,14 @@ export class Hub extends DurableObject {
          FROM votes v JOIN participants p ON p.id = v.pid
         WHERE v.poll_id=? AND p.status='active' AND p.annulled=0 GROUP BY v.sec, v.q`, pollId,
     )) cells[`${c.sec}_${c.q}`] = { avg: c.avg, n: c.n };
+    const dist = {};
+    for (const c of this.q(
+      `SELECT v.sec, v.q, v.value, COUNT(*) AS n FROM votes v JOIN participants p ON p.id = v.pid
+        WHERE v.poll_id=? AND p.status='active' AND p.annulled=0 GROUP BY v.sec, v.q, v.value`, pollId)) (dist[`${c.sec}_${c.q}`] ||= {})[c.value] = c.n;
     const respondents = this.q(
       `SELECT COUNT(DISTINCT v.pid) AS n FROM votes v JOIN participants p ON p.id=v.pid
         WHERE v.poll_id=? AND p.status='active' AND p.annulled=0`, pollId)[0].n;
-    return { cells, respondents };
+    return { cells, dist, respondents };
   }
 
   adminPoll(r, exclude) {
@@ -328,7 +340,13 @@ export class Hub extends DurableObject {
     const bannerBig = b.bannerBig === undefined ? DEF_BIG : clean(b.bannerBig, 12);
     const bannerSub = b.bannerSub === undefined ? DEF_SUB : clean(b.bannerSub, 40);
     const theme = cleanTheme(b.theme);
-    return { rodada, categoria, turno, title, sections, questions, bannerBig, bannerSub, theme };
+    const vtype = VTYPES.includes(b.vtype) ? b.vtype : "stars";
+    let vopts = null;
+    if (vtype === "options") {
+      vopts = Array.isArray(b.vopts) ? b.vopts.map((x) => clean(x, 60)).filter(Boolean).slice(0, 8) : [];
+      if (vopts.length < 2) vopts = DEF_OPTS;
+    }
+    return { rodada, categoria, turno, title, sections, questions, bannerBig, bannerSub, theme, vtype, vopts };
   }
 
   /* ------------------------------ HTTP ------------------------------ */
@@ -407,9 +425,9 @@ export class Hub extends DurableObject {
       const d = this.parsePoll(b);
       const id = rid(8);
       this.sql.exec(
-        `INSERT INTO polls (id, rodada, categoria, turno, title, status, sections, questions, created_at, owner, banner_big, banner_sub, theme)
-         VALUES (?,?,?,?,?,'open',?,?,?,?,?,?,?)`,
-        id, d.rodada, d.categoria, d.turno, d.title, JSON.stringify(d.sections), JSON.stringify(d.questions), Date.now(), admin ? "admin" : uid, d.bannerBig, d.bannerSub, JSON.stringify(d.theme));
+        `INSERT INTO polls (id, rodada, categoria, turno, title, status, sections, questions, created_at, owner, banner_big, banner_sub, theme, vtype, vopts)
+         VALUES (?,?,?,?,?,'open',?,?,?,?,?,?,?,?,?)`,
+        id, d.rodada, d.categoria, d.turno, d.title, JSON.stringify(d.sections), JSON.stringify(d.questions), Date.now(), admin ? "admin" : uid, d.bannerBig, d.bannerSub, JSON.stringify(d.theme), d.vtype, d.vopts ? JSON.stringify(d.vopts) : null);
       const row = this.pollRow(id);
       const poll = this.adminPoll(row);
       this.toAdmins({ t: "poll", poll }, row.owner);
@@ -425,11 +443,16 @@ export class Hub extends DurableObject {
         const d = this.parsePoll({ ...JSON.parse(JSON.stringify({
           rodada: r.rodada, categoria: r.categoria, turno: r.turno, title: r.title,
           sections: JSON.parse(r.sections), questions: JSON.parse(r.questions),
-          bannerBig: r.banner_big ?? DEF_BIG, bannerSub: r.banner_sub ?? DEF_SUB, theme: parseTheme(r.theme) })), ...b });
+          bannerBig: r.banner_big ?? DEF_BIG, bannerSub: r.banner_sub ?? DEF_SUB, theme: parseTheme(r.theme),
+          vtype: r.vtype || "stars", vopts: parseOpts(r.vopts) })), ...b });
         const status = b.status === "closed" ? "closed" : b.status === "open" ? "open" : r.status;
         this.sql.exec(
-          "UPDATE polls SET rodada=?, categoria=?, turno=?, title=?, status=?, sections=?, questions=?, banner_big=?, banner_sub=?, theme=? WHERE id=?",
-          d.rodada, d.categoria, d.turno, d.title, status, JSON.stringify(d.sections), JSON.stringify(d.questions), d.bannerBig, d.bannerSub, JSON.stringify(d.theme), id);
+          "UPDATE polls SET rodada=?, categoria=?, turno=?, title=?, status=?, sections=?, questions=?, banner_big=?, banner_sub=?, theme=?, vtype=?, vopts=? WHERE id=?",
+          d.rodada, d.categoria, d.turno, d.title, status, JSON.stringify(d.sections), JSON.stringify(d.questions), d.bannerBig, d.bannerSub, JSON.stringify(d.theme), d.vtype, d.vopts ? JSON.stringify(d.vopts) : null, id);
+        // trocar o tipo de voto (ou o nº de opções) muda o significado das notas já dadas: elas são apagadas
+        if ((r.vtype || "stars") !== d.vtype || (d.vtype === "options" && scaleOf("options", parseOpts(r.vopts)).max !== d.vopts.length)) {
+          this.sql.exec("DELETE FROM votes WHERE poll_id=?", id); this.sql.exec("DELETE FROM sent WHERE poll_id=?", id);
+        }
         this.sql.exec("DELETE FROM sent WHERE poll_id=? AND sec>=?", id, d.sections.length);
         this.sql.exec("DELETE FROM votes WHERE poll_id=? AND (sec>=? OR q>=?)", id, d.sections.length, d.questions.length);
         this.sql.exec("DELETE FROM images WHERE poll_id=? AND sec>=?", id, d.sections.length);
@@ -542,12 +565,13 @@ export class Hub extends DurableObject {
       const r = this.pollRow(m[1]);
       if (!r) return json({ error: "not_found" }, 404);
       const secs = JSON.parse(r.sections), qs = JSON.parse(r.questions);
+      const lab = scaleOf(r.vtype || "stars", parseOpts(r.vopts)).labels;
       const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
       const rows = [["votacao", "participante", "situacao", "secao", "titulo_secao", "pergunta", "nota"]];
       for (const v of this.q(
         `SELECT p.name, p.status, p.annulled, v.sec, v.q, v.value FROM votes v JOIN participants p ON p.id=v.pid
           WHERE v.poll_id=? ORDER BY p.joined_at, v.sec, v.q`, r.id))
-        rows.push([r.title, v.name, v.status === "kicked" ? "expulso" : v.annulled ? "anulado" : "ativo", v.sec + 1, secs[v.sec]?.title ?? "", qs[v.q] ?? "", v.value]);
+        rows.push([r.title, v.name, v.status === "kicked" ? "expulso" : v.annulled ? "anulado" : "ativo", v.sec + 1, secs[v.sec]?.title ?? "", qs[v.q] ?? "", lab ? (lab[v.value - 1] ?? v.value) : v.value]);
       return new Response("﻿" + rows.map((x) => x.map(esc).join(";")).join("\n"), {
         headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="votos-${r.id}.csv"` },
       });
@@ -647,7 +671,7 @@ export class Hub extends DurableObject {
     if (!a?.pid || (msg?.t !== "vote" && msg?.t !== "submit" && msg?.t !== "finish")) return;
 
     const p = this.q(
-      `SELECT p.status AS pstatus, p.poll_id, l.status AS lstatus, l.sections, l.questions
+      `SELECT p.status AS pstatus, p.poll_id, l.status AS lstatus, l.sections, l.questions, l.vtype, l.vopts
          FROM participants p JOIN polls l ON l.id = p.poll_id WHERE p.id=?`, a.pid)[0];
     if (!p) { ws.send('{"t":"denied","reason":"deleted"}'); return; }
     if (p.pstatus !== "active") { ws.send('{"t":"kicked"}'); try { ws.close(4403, "kicked"); } catch {} return; }
@@ -677,8 +701,8 @@ export class Hub extends DurableObject {
 
     const sec = Number(msg.sec), q = Number(msg.q), value = Number(msg.value);
     if (!Number.isInteger(sec) || !Number.isInteger(q) || !Number.isInteger(value)) return;
-    if (value < 1 || value > 5) return;
     if (sec < 0 || sec >= JSON.parse(p.sections).length || q < 0 || q >= JSON.parse(p.questions).length) return;
+    if (value < 1 || value > scaleOf(p.vtype, parseOpts(p.vopts)).max) return;
 
     if (this.q("SELECT 1 AS x FROM sent WHERE pid=? AND sec=?", a.pid, sec).length) { ws.send(JSON.stringify({ t: "locked", sec, q })); return; }
     this.sql.exec("INSERT OR REPLACE INTO votes (pid, poll_id, sec, q, value) VALUES (?,?,?,?,?)", a.pid, p.poll_id, sec, q, value);

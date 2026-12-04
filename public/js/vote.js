@@ -162,23 +162,31 @@ function viewSection(i) {
 
 function question(i, j, text) {
   const el = h("div", { class: "q" }), cur = getV(i, j), btns = [];
-  const stars = h("div", { class: "stars", role: "radiogroup", "aria-label": text });
-  for (let n = 1; n <= 5; n++) {
-    const b = h("button", { type: "button", role: "radio", "aria-checked": String(cur === n), "aria-label": `${n} de 5 – ${ESCALA[n - 1]}`, title: ESCALA[n - 1], class: n <= cur ? "on" : "" });
-    b.innerHTML = STAR; b.append(h("span", { class: "n" }, String(n)));
-    b.addEventListener("mouseenter", () => !closed() && btns.forEach((x, k) => x.classList.toggle("hov", k < n && k >= getV(i, j))));
-    b.addEventListener("mouseleave", () => btns.forEach((x) => x.classList.remove("hov")));
-    b.addEventListener("click", () => {
-      if (closed()) return;
-      S.votes[`${i}_${j}`] = n;
-      btns.forEach((x, k) => { x.classList.toggle("on", k < n); x.setAttribute("aria-checked", String(k + 1 === n)); x.classList.remove("hov"); });
-      el.classList.remove("err");
-      S.sock?.send({ t: "vote", sec: i, q: j, value: n });   // se offline, é reenviado ao reconectar
-    });
-    btns.push(b); stars.append(b);
+  const labels = S.poll.vtype === "yesno" ? ["Sim", "Não"] : S.poll.vtype === "tf" ? ["Verdadeiro", "Falso"] : S.poll.vtype === "options" ? S.poll.vopts : null;
+  const choose = (n) => {
+    if (closed()) return;
+    S.votes[`${i}_${j}`] = n;
+    btns.forEach((x, k) => { x.classList.toggle("on", labels ? k + 1 === n : k < n); x.setAttribute("aria-checked", String(k + 1 === n)); x.classList.remove("hov"); });
+    el.classList.remove("err");
+    S.sock?.send({ t: "vote", sec: i, q: j, value: n });   // se offline, é reenviado ao reconectar
+  };
+  let ctl;
+  if (labels) {
+    ctl = h("div", { class: "choices", role: "radiogroup", "aria-label": text });
+    labels.forEach((l, k) => { const b = h("button", { type: "button", role: "radio", "aria-checked": String(cur === k + 1), class: "choice" + (cur === k + 1 ? " on" : ""), onclick: () => choose(k + 1) }, l); btns.push(b); ctl.append(b); });
+  } else {
+    ctl = h("div", { class: "stars", role: "radiogroup", "aria-label": text });
+    for (let n = 1; n <= 5; n++) {
+      const b = h("button", { type: "button", role: "radio", "aria-checked": String(cur === n), "aria-label": `${n} de 5 – ${ESCALA[n - 1]}`, title: ESCALA[n - 1], class: n <= cur ? "on" : "" });
+      b.innerHTML = STAR; b.append(h("span", { class: "n" }, String(n)));
+      b.addEventListener("mouseenter", () => !closed() && btns.forEach((x, k) => x.classList.toggle("hov", k < n && k >= getV(i, j))));
+      b.addEventListener("mouseleave", () => btns.forEach((x) => x.classList.remove("hov")));
+      b.addEventListener("click", () => choose(n));
+      btns.push(b); ctl.append(b);
+    }
   }
   el.append(h("div", { class: "head" }, h("div", { class: "num" }, String(j + 1)), h("div", { class: "txt" }, text + " ", h("b", {}, "*"))),
-    stars, h("div", { class: "msg" }, "Selecione uma nota para continuar."));
+    ctl, h("div", { class: "msg" }, labels ? "Escolha uma resposta para continuar." : "Selecione uma nota para continuar."));
   return el;
 }
 

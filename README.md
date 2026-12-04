@@ -67,3 +67,8 @@ test/e2e.mjs    teste de API + WebSocket
 - Expulsão remove o acesso daquele aparelho/nome. Quem quiser burlar pode abrir com outro nome; para eventos fechados,
   encerre a votação depois da entrada dos convidados (novas entradas são bloqueadas quando está “Encerrada”).
 - Votos de participantes expulsos não entram nas médias.
+
+
+## Tipo de voto
+
+Em **Configurar → Perguntas** escolha o tipo de voto do formulário: ⭐ estrelas (1 a 5), 👍 Sim ou Não, ✅ Verdadeiro ou Falso, ou 🔘 escolher uma opção (lista de 2 a 8 que você escreve). Só o voto por estrelas gera soma e vencedor; nos outros, a aba Resultados mostra quantas pessoas escolheram cada resposta (e o CSV traz o texto da resposta). Trocar o tipo apaga os votos já dados.
