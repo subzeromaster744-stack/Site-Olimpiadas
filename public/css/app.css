@@ -261,3 +261,5 @@ tfoot td{background:var(--soft)}
 .choice.on{background:var(--accent,#2563eb);border-color:var(--accent,#2563eb);color:#fff}
 .q.err .choice{border-color:#dc2626}
 .distline{white-space:nowrap;text-align:left}
+.topwin{font-weight:700;color:#b45309;margin-bottom:4px;white-space:nowrap}
+.distline.top{font-weight:700}
