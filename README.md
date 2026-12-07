@@ -72,3 +72,7 @@ test/e2e.mjs    teste de API + WebSocket
 ## Tipo de voto
 
 Em **Configurar → Perguntas** escolha o tipo de voto do formulário: ⭐ estrelas (1 a 5), 👍 Sim ou Não, ✅ Verdadeiro ou Falso, ou 🔘 escolher uma opção (lista de 2 a 8 que você escreve). Só o voto por estrelas gera soma e vencedor; nos outros, a aba Resultados mostra quantas pessoas escolheram cada resposta e destaca a mais votada (🏆, com aviso de empate), por seção e no geral (e o CSV traz o texto da resposta). Trocar o tipo apaga os votos já dados.
+
+## Link só de leitura
+
+Na aba **QR Code** de cada formulário, **🔗 Gerar link de leitura** cria um endereço secreto (`/r/<código>`) que mostra os resultados, o vencedor e as respostas de cada pessoa — sem login e sem nenhum botão de edição (o servidor só aceita leitura nesse caminho). Qualquer pessoa com o link vê; **Desativar link** revoga na hora.

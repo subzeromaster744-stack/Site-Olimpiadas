@@ -81,6 +81,7 @@ export class Hub extends DurableObject {
     }
     // migração: estilo (tema) do formulário e seções já enviadas (travadas) por participante
     if (!this.q("PRAGMA table_info(polls)").some((c) => c.name === "theme")) x(`ALTER TABLE polls ADD COLUMN theme TEXT`);
+    if (!this.q("PRAGMA table_info(polls)").some((c) => c.name === "vtoken")) x(`ALTER TABLE polls ADD COLUMN vtoken TEXT`);
     if (!this.q("PRAGMA table_info(polls)").some((c) => c.name === "vtype")) { x(`ALTER TABLE polls ADD COLUMN vtype TEXT`); x(`ALTER TABLE polls ADD COLUMN vopts TEXT`); }
     x(`CREATE TABLE IF NOT EXISTS sent (
          pid TEXT NOT NULL, poll_id TEXT NOT NULL, sec INTEGER NOT NULL, at INTEGER NOT NULL,
@@ -206,7 +207,30 @@ export class Hub extends DurableObject {
   }
 
   adminPoll(r, exclude) {
-    return { ...this.publicPoll(r, true), participants: this.participants(r, exclude), results: this.results(r.id) };
+    return { ...this.publicPoll(r, true), viewToken: r.vtoken || null, participants: this.participants(r, exclude), results: this.results(r.id) };
+  }
+
+  exportCsv(r) {
+    const secs = JSON.parse(r.sections), qs = JSON.parse(r.questions);
+    const lab = scaleOf(r.vtype || "stars", parseOpts(r.vopts)).labels;
+    const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
+    const rows = [["votacao", "participante", "situacao", "secao", "titulo_secao", "pergunta", "nota"]];
+    for (const v of this.q(
+      `SELECT p.name, p.status, p.annulled, v.sec, v.q, v.value FROM votes v JOIN participants p ON p.id=v.pid
+        WHERE v.poll_id=? ORDER BY p.joined_at, v.sec, v.q`, r.id))
+      rows.push([r.title, v.name, v.status === "kicked" ? "expulso" : v.annulled ? "anulado" : "ativo", v.sec + 1, secs[v.sec]?.title ?? "", qs[v.q] ?? "", lab ? (lab[v.value - 1] ?? v.value) : v.value]);
+    return new Response("﻿" + rows.map((x) => x.map(esc).join(";")).join("\n"), {
+      headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="votos-${r.id}.csv"` },
+    });
+
+  }
+
+  answersOf(pollId, pid) {
+    const p = this.q("SELECT id, name, status, annulled, joined_at FROM participants WHERE id=? AND poll_id=?", pid, pollId)[0];
+    if (!p) return json({ error: "not_found" }, 404);
+    const votes = {};
+    for (const v of this.q("SELECT sec, q, value FROM votes WHERE pid=?", pid)) votes[`${v.sec}_${v.q}`] = v.value;
+    return json({ ...p, votes, sent: this.q("SELECT sec FROM sent WHERE pid=? ORDER BY sec", pid).map((r) => r.sec) });
   }
 
   /* ------------------------------ pastas ------------------------------ */
@@ -404,6 +428,18 @@ export class Hub extends DurableObject {
     }
     if ((m = path.match(/^\/api\/p\/([a-z0-9]+)\/join$/)) && method === "POST") return this.join(m[1], request);
 
+    // painel só de leitura: quem tem o link secreto vê resultados e respostas, mas não altera nada
+    if ((m = path.match(/^\/api\/r\/([0-9a-f]{24})(\/.*)?$/))) {
+      const r = this.q("SELECT * FROM polls WHERE vtoken=?", m[1])[0];
+      if (!r || method !== "GET") return json({ error: "not_found" }, 404);
+      const sub = m[2] || "";
+      if (sub === "") { const { viewToken, ...pl } = this.adminPoll(r); return json(pl); }
+      let mm;
+      if ((mm = sub.match(/^\/answers\/([0-9a-f-]{36})$/))) return this.answersOf(r.id, mm[1]);
+      if (sub === "/export.csv") return this.exportCsv(r);
+      return json({ error: "not_found" }, 404);
+    }
+
     if (!admin && !uid) return json({ error: "unauthorized" }, 401);
     const mine = (r) => admin || r.owner === uid;
     if (path.startsWith("/api/folders") || path === "/api/placement" || path === "/api/order") {
@@ -524,13 +560,15 @@ export class Hub extends DurableObject {
     }
 
     // respostas de uma pessoa (o organizador abre clicando no nome)
-    if ((m = path.match(/^\/api\/polls\/([a-z0-9]+)\/participants\/([0-9a-f-]{36})\/answers$/)) && method === "GET") {
-      const [, id, pid] = m;
-      const p = this.q("SELECT id, name, status, annulled, joined_at FROM participants WHERE id=? AND poll_id=?", pid, id)[0];
-      if (!p) return json({ error: "not_found" }, 404);
-      const votes = {};
-      for (const v of this.q("SELECT sec, q, value FROM votes WHERE pid=?", pid)) votes[`${v.sec}_${v.q}`] = v.value;
-      return json({ ...p, votes, sent: this.q("SELECT sec FROM sent WHERE pid=? ORDER BY sec", pid).map((r) => r.sec) });
+    if ((m = path.match(/^\/api\/polls\/([a-z0-9]+)\/participants\/([0-9a-f-]{36})\/answers$/)) && method === "GET") return this.answersOf(m[1], m[2]);
+
+    if ((m = path.match(/^\/api\/polls\/([a-z0-9]+)\/viewlink$/)) && (method === "POST" || method === "DELETE")) { // link só de leitura: criar/mostrar ou revogar
+      const r = this.pollRow(m[1]);
+      if (!r) return json({ error: "not_found" }, 404);
+      const tok = method === "DELETE" ? null : r.vtoken || [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, "0")).join("");
+      this.sql.exec("UPDATE polls SET vtoken=? WHERE id=?", tok, m[1]);
+      this.pushPoll(m[1]);
+      return json({ token: tok });
     }
 
     if ((m = path.match(/^\/api\/polls\/([a-z0-9]+)\/participants\/([0-9a-f-]{36})\/(kick|unkick|annul|restore)$/)) && method === "POST") {
@@ -563,18 +601,7 @@ export class Hub extends DurableObject {
 
     if ((m = path.match(/^\/api\/polls\/([a-z0-9]+)\/export\.csv$/)) && method === "GET") {
       const r = this.pollRow(m[1]);
-      if (!r) return json({ error: "not_found" }, 404);
-      const secs = JSON.parse(r.sections), qs = JSON.parse(r.questions);
-      const lab = scaleOf(r.vtype || "stars", parseOpts(r.vopts)).labels;
-      const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
-      const rows = [["votacao", "participante", "situacao", "secao", "titulo_secao", "pergunta", "nota"]];
-      for (const v of this.q(
-        `SELECT p.name, p.status, p.annulled, v.sec, v.q, v.value FROM votes v JOIN participants p ON p.id=v.pid
-          WHERE v.poll_id=? ORDER BY p.joined_at, v.sec, v.q`, r.id))
-        rows.push([r.title, v.name, v.status === "kicked" ? "expulso" : v.annulled ? "anulado" : "ativo", v.sec + 1, secs[v.sec]?.title ?? "", qs[v.q] ?? "", lab ? (lab[v.value - 1] ?? v.value) : v.value]);
-      return new Response("﻿" + rows.map((x) => x.map(esc).join(";")).join("\n"), {
-        headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="votos-${r.id}.csv"` },
-      });
+      return r ? this.exportCsv(r) : json({ error: "not_found" }, 404);
     }
 
     return json({ error: "not_found" }, 404);

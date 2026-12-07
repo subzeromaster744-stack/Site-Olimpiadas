@@ -361,6 +361,29 @@ for (const [p, s] of [["/", 200], ["/admin", 200], [`/v/${poll.id}`, 200]]) { co
   ok(x.r.status === 401, "ordem sem login = 401");
   await J(`/api/polls/${p2.id}`, { method: "DELETE", headers: AH });
 }
+// link só de leitura
+{
+  const vp = (await J("/api/polls", { method: "POST", headers: AH, body: JSON.stringify({ title: "Leitura", sections: [{ title: "S", competitor: "Fulano" }] }) })).b;
+  const jr = (await J(`/api/p/${vp.id}/join`, { method: "POST", body: JSON.stringify({ name: "Lia" }) })).b;
+  let x1 = await J(`/api/polls/${vp.id}/viewlink`, { method: "POST" });
+  ok(x1.r.status === 401, "criar link de leitura sem login = 401");
+  x1 = await J(`/api/polls/${vp.id}/viewlink`, { method: "POST", headers: AH });
+  const tok = x1.b.token; ok(/^[0-9a-f]{24}$/.test(tok), "link de leitura gerado");
+  const again = await J(`/api/polls/${vp.id}/viewlink`, { method: "POST", headers: AH });
+  ok(again.b.token === tok, "gerar de novo devolve o mesmo link");
+  x1 = await J(`/api/r/${tok}`);
+  ok(x1.r.status === 200 && x1.b.title === "Leitura" && x1.b.results && x1.b.participants.length === 1 && x1.b.sections[0].competitor === "Fulano", "link de leitura mostra resultados sem login");
+  ok(!("viewToken" in x1.b), "painel de leitura não repete o código");
+  x1 = await J(`/api/r/${tok}/answers/${jr.pid ?? x1.b.participants[0].id}`);
+  ok(x1.r.status === 200 && x1.b.name === "Lia", "link de leitura mostra as respostas de uma pessoa");
+  x1 = await J(`/api/r/${tok}`, { method: "PUT", body: JSON.stringify({ title: "hack" }) });
+  ok(x1.r.status === 404, "link de leitura não aceita alterações");
+  x1 = await J(`/api/r/${tok}/participants/x/kick`, { method: "POST" }); ok(x1.r.status === 404, "link de leitura não permite expulsar");
+  x1 = await J(`/api/r/${"0".repeat(24)}`); ok(x1.r.status === 404, "código inválido = 404");
+  await J(`/api/polls/${vp.id}/viewlink`, { method: "DELETE", headers: AH });
+  x1 = await J(`/api/r/${tok}`); ok(x1.r.status === 404, "link desativado deixa de funcionar");
+  await J(`/api/polls/${vp.id}`, { method: "DELETE", headers: AH });
+}
 // tipos de voto
 {
   const mk = async (body) => (await J("/api/polls", { method: "POST", headers: AH, body: JSON.stringify({ rodada: "Tipo", categoria: "T", ...body }) })).b;
